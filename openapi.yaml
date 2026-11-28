@@ -1,0 +1,153 @@
+openapi: 3.1.0
+info:
+  title: Code Review Assistant
+  version: 0.1.0
+  description: Статический анализ одного исходного файла Python 3.12.
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/v1/reports:
+    post:
+      operationId: analyzeSubmission
+      summary: Проанализировать файл Python и получить отчёт
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Один файл .py размером до 100 КиБ включительно.
+      responses:
+        '200':
+          description: Готовый отчёт, в том числе при синтаксической ошибке в файле.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          description: Отсутствует файл, передано несколько файлов, расширение неподдерживаемое или исходный текст недоступен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Файл или запрос превышает лимит.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Требуется multipart/form-data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Внутренняя ошибка анализа.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Истекло время анализа. Запрос можно повторить.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Report:
+      type: object
+      required: [filename, syntax, metrics, findings, manual_review]
+      properties:
+        filename:
+          type: string
+        syntax:
+          type: object
+          required: [valid]
+          properties:
+            valid:
+              type: boolean
+        metrics:
+          type: object
+          required: [functions, maintainability_index]
+          properties:
+            functions:
+              type: [array, 'null']
+              description: null при синтаксической ошибке. Пустой массив означает, что в корректном файле нет функций.
+              items:
+                $ref: '#/components/schemas/FunctionMetrics'
+            maintainability_index:
+              type: [number, 'null']
+              minimum: 0
+              maximum: 100
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        manual_review:
+          type: object
+          required: [required, reasons]
+          properties:
+            required:
+              type: boolean
+            reasons:
+              type: array
+              description: Подробности каждого основания находятся в findings.
+              items:
+                enum: [syntax_error, style_violations]
+    FunctionMetrics:
+      type: object
+      required: [name, line, complexity, length, nesting]
+      properties:
+        name:
+          type: string
+        line:
+          type: integer
+          minimum: 1
+        complexity:
+          type: integer
+          minimum: 1
+        length:
+          type: integer
+          minimum: 1
+        nesting:
+          type: integer
+          minimum: 0
+    Finding:
+      type: object
+      required: [code, description, line, column, recommendation, detail]
+      properties:
+        code:
+          type: string
+          description: Идентификатор правила Ruff или SYNTAX.
+        description:
+          type: string
+        line:
+          type: [integer, 'null']
+          minimum: 1
+        column:
+          type: [integer, 'null']
+          minimum: 1
+        recommendation:
+          type: [string, 'null']
+        detail:
+          type: [string, 'null']
+          description: Сообщение парсера при синтаксической ошибке.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
