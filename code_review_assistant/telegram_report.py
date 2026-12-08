@@ -73,6 +73,7 @@ def html_overview(report, *, compact=False):
         f"<b>Отчёт по</b> <code>{html_text(filename)}</code>",
         syntax_status(report),
         review_status(report),
+        f"Индекс поддерживаемости — {maintainability_text(report)}",
     ]
 
 
@@ -94,24 +95,23 @@ def html_report(report):
         if finding["recommendation"]:
             lines.append(f"<i>Рекомендация:</i> {html_text(finding['recommendation'])}")
 
-    lines.extend(
-        (
-            "",
-            "<b>Метрики</b>",
-            f"Индекс поддерживаемости — {maintainability_text(report)}",
-        )
-    )
+    lines.extend(("", "<b>Функции</b>"))
     functions = report["metrics"]["functions"]
     if functions is None:
         lines.append("Метрики функций недоступны.")
     elif not functions:
         lines.append("Функций в файле нет.")
     else:
-        for function in functions:
-            lines.append(
-                f"<code>{html_text(function['name'])}</code> · строка {function['line']}"
-                f" · сложность {function['complexity']} · длина {function['length']} стр."
-                f" · вложенность {function['nesting']}"
+        for index, function in enumerate(functions):
+            if index:
+                lines.append("")
+            lines.extend(
+                (
+                    f"<code>{html_text(function['name'])}</code> · строка {function['line']}",
+                    f"• Цикломатическая сложность — {function['complexity']}",
+                    f"• Длина — {function['length']} стр.",
+                    f"• Вложенность — {function['nesting']}",
+                )
             )
     return "\n".join(lines)
 
@@ -125,6 +125,7 @@ def markdown_report(report):
         "",
         f"- {syntax_status(report)}",
         f"- {review_status(report)}",
+        f"- **Индекс поддерживаемости:** {maintainability_text(report)}",
         "",
         "## Замечания",
         "",
@@ -143,15 +144,7 @@ def markdown_report(report):
             lines.append(
                 f"  - **Рекомендация:** {markdown_text(finding['recommendation'])}"
             )
-    lines.extend(
-        (
-            "",
-            "## Метрики",
-            "",
-            f"**Индекс поддерживаемости:** {maintainability_text(report)}",
-            "",
-        )
-    )
+    lines.extend(("", "## Функции", ""))
     functions = report["metrics"]["functions"]
     if functions is None:
         lines.append("Метрики функций недоступны.")
@@ -178,11 +171,5 @@ def prepare_reply(report):
     if len(visible_text.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
         return text, None
     summary = html_overview(report, compact=True)
-    summary.extend(
-        (
-            f"Индекс поддерживаемости — {maintainability_text(report)}",
-            "",
-            "Полный отчёт — в файле <code>report.md</code>.",
-        )
-    )
+    summary.extend(("", "Полный отчёт — в файле <code>report.md</code>."))
     return "\n".join(summary), markdown_report(report)

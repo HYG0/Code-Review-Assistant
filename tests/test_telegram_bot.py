@@ -68,14 +68,39 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIsNone(attachment)
         for expected in (
             "78.9 из 100",
-            "сложность 2",
-            "вложенность 1",
-            "длина 6",
+            "<b>Функции</b>",
+            "<code>compute</code> · строка 1",
+            "• Цикломатическая сложность — 2",
+            "• Длина — 6 стр.",
+            "• Вложенность — 1",
             "Строка 2, столбец 1 · <code>N802</code>",
             "Рекомендация:",
             "замечаний по оформлению: 1",
         ):
             self.assertIn(expected, text)
+
+    def test_function_cards_are_separated(self):
+        report = make_report()
+        report["metrics"]["functions"].append(
+            {"name": "normalize", "line": 9, "complexity": 1, "length": 3, "nesting": 0}
+        )
+        text, attachment = prepare_reply(report)
+        self.assertIsNone(attachment)
+        self.assertLess(
+            text.index("Индекс поддерживаемости"), text.index("<b>Функции</b>")
+        )
+        self.assertIn(
+            "<b>Функции</b>\n"
+            "<code>compute</code> · строка 1\n"
+            "• Цикломатическая сложность — 2\n"
+            "• Длина — 6 стр.\n"
+            "• Вложенность — 1\n\n"
+            "<code>normalize</code> · строка 9\n"
+            "• Цикломатическая сложность — 1\n"
+            "• Длина — 3 стр.\n"
+            "• Вложенность — 0",
+            text,
+        )
 
     def test_syntax_error_report(self):
         text, attachment = prepare_reply(make_report(syntax_valid=False))
@@ -96,7 +121,9 @@ class TelegramReportTests(unittest.TestCase):
         self.assertIn(
             "| Функция | Строка | Сложность | Длина, стр. | Вложенность |", attachment
         )
+        self.assertIn("## Функции", attachment)
         self.assertIn("| compute | 1 | 2 | 6 | 1 |", attachment)
+        self.assertEqual(summary.count("Индекс поддерживаемости"), 1)
         self.assertIn("Строка 71", attachment)
         self.assertEqual(attachment.count("**Рекомендация:**"), 70)
 
