@@ -1,0 +1,163 @@
+{
+  "artifact_schema_version": "1",
+  "model_version": "1.0.0",
+  "feature_schema_version": "hca-file-features-v2",
+  "feature_schema_hash": "a240d1a19c2b6b8d5152249593187718f9c56f2797f52fc660bc73bbec760f7b",
+  "feature_names": [
+    "maintainability_index",
+    "style_violations_ratio",
+    "function_count",
+    "mean_complexity",
+    "max_complexity",
+    "std_complexity",
+    "mean_function_length",
+    "max_function_length",
+    "std_function_length",
+    "mean_nesting",
+    "max_nesting",
+    "std_nesting",
+    "loc",
+    "blank_line_ratio",
+    "mean_line_length",
+    "std_line_length",
+    "max_line_length",
+    "token_count",
+    "token_diversity",
+    "comment_ratio",
+    "mean_identifier_length",
+    "std_identifier_length",
+    "snake_case_ratio",
+    "camel_case_ratio",
+    "docstring_ratio",
+    "type_hint_ratio",
+    "class_count",
+    "import_count",
+    "functions_per_line",
+    "class_methods_ratio",
+    "max_ast_depth",
+    "mean_ast_depth",
+    "if_frequency",
+    "loop_frequency",
+    "comprehension_frequency",
+    "try_frequency",
+    "call_frequency",
+    "verb_ratio_comments",
+    "comments_code_like_ratio_to_total",
+    "comments_text_like_ratio_to_total",
+    "identifier_entropy_norm",
+    "function_style_homogeneity",
+    "comment_code_overlap_ratio"
+  ],
+  "hurdle_model_version": "hca-hurdle-v1",
+  "classifier": {
+    "artifact": "classifier.joblib",
+    "model_version": "hca-classifier-v1",
+    "calibration": "none"
+  },
+  "regressor": {
+    "artifact": "regressor.joblib",
+    "model_version": "hca-fractional-logit-v1"
+  },
+  "dependencies": {
+    "python": "3.14.6",
+    "scikit_learn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2",
+    "joblib": "1.6.0"
+  },
+  "metrics": {},
+  "limitations": [
+    "Probability is prior-dependent (trained on HybridCodeAuthorship); absolute calibration for other populations is not guaranteed.",
+    "HCA contains mixed authorship, not fully AI-generated files; there is no fully-generated class in training.",
+    "Cross-LLM transfer is weak: held-out gpt-oss-120b classifier ROC-AUC 0.5554 (CI includes 0.5); Hurdle R2 negative on 2/3 held-out LLMs.",
+    "Small AI-share detection is weak and A7 gate FAILS: ROC-AUC 0.5353 for positives with ai_ratio<5% and 0.5526 for <10% (criterion 0.60); do not promise sensitivity to small AI shares.",
+    "File length remains a partial proxy (size-only ROC-AUC ~0.552; removing size-correlated features costs ~0.04 AUC).",
+    "5 rows of the dataset are all-NaN (analyzer failures: radon U+0085 / surrogate escapes) and 20 rows have any NaN; clean_available excludes them.",
+    "Predictions are estimates from static features of mixed-authorship Python files; they do not prove AI usage and are not a substitute for review."
+  ],
+  "random_seed": 42,
+  "training": {
+    "n_train_val": 10147,
+    "n_positive_regressor": 6808,
+    "feature_set": "v2_43"
+  },
+  "frozen_config_sha256": "c5808102da20f47f6a4ed3b16852eddf269b648ba46ed433219cbea28c248053",
+  "target_semantics": {
+    "has_ai": "1 if the file contains at least one line attributed to AI by the HybridCodeAuthorship line labels; 0 otherwise",
+    "ai_ratio": "number of AI-attributed lines / number of all lines in the file",
+    "classifier_output": "ai_probability = P(has_ai=1) — the primary user-facing estimate",
+    "regressor_output": "conditional_ai_ratio = E[ai_ratio | has_ai=1] (API research field)",
+    "hurdle_output": "estimated_ai_ratio = ai_probability * conditional_ai_ratio",
+    "interpretation": "Statistical estimates only; they do not prove AI usage and depend on the HybridCodeAuthorship prior."
+  },
+  "dataset": {
+    "name": "HybridCodeAuthorship",
+    "source": "https://github.com/CapitalOne-Research/c1-hybrid-code-authorship",
+    "license": "Apache-2.0 (repository); underlying source code from third-party repositories",
+    "dataset_sha256": "fc9db012a248ed81ae4a2ce1bd0f50f5449f0843a4405149feba3feb2e9f4de9",
+    "split_sha256": "5c992b4aef6044a86ecd9b5bd40ed3d5383e8b75216f261c46f297ed4d8e814b",
+    "records": 13395,
+    "records_source": "10 488 original AICode records + 2 907 unique valid HumanCode originals (target=0)",
+    "classifier_training": "HybridCodeAuthorship V2_no_dup, clean_available population, train+val (10 147 rows; 6 808 positives)",
+    "regressor_training": "HybridCodeAuthorship V1 positives, clean_available population, train+val (6 808 rows)",
+    "external_datasets_used": "none — SemEval-A Python, DroidCollection, HumanVsAICode and CodeMirage were researched but NOT used for training",
+    "headline_evaluation_population": "clean_available (admissible_100k & not generation_skip_suspect & no NaN features)"
+  },
+  "hyperparameters": {
+    "classifier": {
+      "C": 1.0,
+      "penalty": "l1",
+      "class_weight": null,
+      "solver": "liblinear",
+      "max_iter": 5000,
+      "random_state": 42
+    },
+    "regressor": {
+      "alpha": 0.0,
+      "penalty": "l2 on slopes only (intercept unregularized)",
+      "solver": "L-BFGS-B",
+      "file_level_unweighted": true
+    },
+    "hurdle": {
+      "formula": "q = p * r",
+      "clip": [
+        0.0,
+        1.0
+      ]
+    },
+    "classification_threshold": 0.44469561254735784,
+    "threshold_usage": "diagnostics only (confusion matrix/F1); the product returns probability, not a hard decision"
+  },
+  "calibration": {
+    "method": "none",
+    "detail": "raw LogisticRegression probabilities; chosen on validation among none/Platt/isotonic"
+  },
+  "validation_metrics": {
+    "population": "val (V2_no_dup full during model selection); headline clean_available for the final report",
+    "classifier": {
+      "roc_auc": 0.703197711204972,
+      "pr_auc": 0.7915957425679236,
+      "pr_auc_baseline_prevalence": 0.6346726190476191,
+      "brier": 0.20216870207029494,
+      "log_loss": 0.5882558143606607,
+      "ece": 0.030046152250870956,
+      "calibration_slope": 1.0079710319785307
+    },
+    "regressor_positives": {
+      "n": 1706,
+      "mae": 0.13977745212556109,
+      "r2": 0.3147696288018974,
+      "spearman": 0.5518,
+      "const_median_mae": 0.1712
+    },
+    "hurdle_val": {
+      "mae": 0.1497,
+      "r2": 0.2824,
+      "dummy_median_mae": 0.1762,
+      "uplift": 0.1504
+    },
+    "lomm_limitation": "Cross-LLM transfer is weak: gpt-oss-120b held-out classifier ROC-AUC 0.5554 [0.4963, 0.6103]; Hurdle R2 negative on 2/3 held-out LLMs."
+  },
+  "evaluation_policy": "One-shot final test; frozen threshold/calibration/features/population; cluster bootstrap by independent groups, n=2000; results in experiments/final_evaluation.json."
+}

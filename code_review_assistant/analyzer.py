@@ -163,7 +163,15 @@ def style_findings(source: str) -> list[Finding]:
     return findings
 
 
-def analyze(content: bytes) -> Report:
+def analyze_with_tree(content: bytes) -> tuple[Report, ast.Module | None]:
+    """Run the static analysis and also return the parsed AST tree.
+
+    The tree is returned only when the analyzer accepts the source
+    (``report.syntax_ok``); on a syntax/compile error the result is
+    ``(Report(syntax_ok=False, ...), None)`` and the existing SYNTAX finding is
+    preserved. Callers that need the tree (the ML feature extractor) avoid a
+    second ``ast.parse``; callers that do not need it keep using ``analyze()``.
+    """
     source = decode_source(content)
     try:
         with warnings.catch_warnings():
@@ -179,7 +187,7 @@ def analyze(content: bytes) -> Report:
             error.offset if error.offset and error.offset > 0 else None,
             detail=error.msg,
         )
-        return Report(syntax_ok=False, findings=[finding])
+        return Report(syntax_ok=False, findings=[finding]), None
 
     functions = []
     for node in ast.walk(tree):
@@ -198,9 +206,15 @@ def analyze(content: bytes) -> Report:
             )
         )
 
-    return Report(
+    report = Report(
         syntax_ok=True,
         findings=style_findings(source),
         functions=sorted(functions, key=lambda item: item.line),
         maintainability=round(mi_visit(source, multi=False), 1),
     )
+    return report, tree
+
+
+def analyze(content: bytes) -> Report:
+    """Backwards-compatible entry point returning only the report."""
+    return analyze_with_tree(content)[0]
