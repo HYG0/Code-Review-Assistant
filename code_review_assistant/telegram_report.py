@@ -1,9 +1,22 @@
+import math
 import re
 from html import escape, unescape
 
 TELEGRAM_TEXT_LIMIT = 4096
 HTML_TAGS = re.compile(r"</?(?:b|code|i)>")
 MARKDOWN_SPECIAL = re.compile(r"([\\`*_[\]~|])")
+
+AI_SECTION_TITLE = "ML-анализ авторства"
+AI_DISCLAIMER = (
+    "Результаты являются статистическими оценками "
+    "и не доказывают использование ИИ."
+)
+AI_STATUS_REASONS = {
+    "model_unavailable": "модель недоступна",
+    "insufficient_code": "слишком мало кода",
+    "syntax_error": "синтаксическая ошибка",
+    "unsupported_language": "неподдерживаемый язык",
+}
 
 
 def single_line(value):
@@ -65,6 +78,81 @@ def maintainability_text(report):
     return "недоступен" if index is None else f"{index:g} из 100"
 
 
+# ---------------------------------------------------------------------------
+# ML section (``ai_analysis``; absent in reports from an older server)
+# ---------------------------------------------------------------------------
+def percent_text(value):
+    return f"{round(value * 100)}%"
+
+
+def _fraction(value):
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and 0.0 <= value <= 1.0
+    )
+
+
+def ai_analysis_dict(report):
+    analysis = report.get("ai_analysis")
+    return analysis if isinstance(analysis, dict) else None
+
+
+def ai_model_version(ai):
+    version = ai.get("model_version")
+    if isinstance(version, str) and version.strip():
+        return version
+    return None
+
+
+def ai_html_lines(report):
+    """HTML lines for the ML section, or ``[]`` when there is no analysis."""
+    ai = ai_analysis_dict(report)
+    if ai is None:
+        return []
+    lines = [f"<b>{AI_SECTION_TITLE}</b>"]
+    probability = ai.get("ai_probability")
+    estimated = ai.get("estimated_ai_ratio")
+    if ai.get("status") == "available" and _fraction(probability) and _fraction(estimated):
+        lines.append(f"Вероятность присутствия AI-кода: {percent_text(probability)}")
+        lines.append(f"Предполагаемая доля AI-кода: {percent_text(estimated)}")
+        version = ai_model_version(ai)
+        lines.append(
+            "Версия модели: " + (html_text(version) if version else "не указана")
+        )
+        lines.append(f"<i>{html_text(AI_DISCLAIMER)}</i>")
+    else:
+        reason = AI_STATUS_REASONS.get(ai.get("status"), "причина неизвестна")
+        lines.append(f"ML-оценка недоступна ({reason}).")
+    return lines
+
+
+def ai_markdown_lines(report):
+    """Markdown lines for the ML section, or ``[]`` when there is no analysis."""
+    ai = ai_analysis_dict(report)
+    if ai is None:
+        return []
+    lines = ["", f"## {AI_SECTION_TITLE}", ""]
+    probability = ai.get("ai_probability")
+    estimated = ai.get("estimated_ai_ratio")
+    if ai.get("status") == "available" and _fraction(probability) and _fraction(estimated):
+        lines.append(
+            f"- **Вероятность присутствия AI-кода:** {percent_text(probability)}"
+        )
+        lines.append(f"- **Предполагаемая доля AI-кода:** {percent_text(estimated)}")
+        version = ai_model_version(ai)
+        lines.append(
+            "- **Версия модели:** "
+            + (markdown_text(version) if version else "не указана")
+        )
+        lines.extend(("", f"*{markdown_text(AI_DISCLAIMER)}*"))
+    else:
+        reason = AI_STATUS_REASONS.get(ai.get("status"), "причина неизвестна")
+        lines.append(f"- ML-оценка недоступна ({markdown_text(reason)}).")
+    return lines
+
+
 def html_overview(report, *, compact=False):
     filename = single_line(report["filename"])
     if compact and len(filename) > 120:
@@ -79,6 +167,9 @@ def html_overview(report, *, compact=False):
 
 def html_report(report):
     lines = html_overview(report)
+    ai_lines = ai_html_lines(report)
+    if ai_lines:
+        lines.extend(("", *ai_lines))
     lines.extend(("", "<b>Замечания</b>"))
     findings = sorted_findings(report)
     if not findings:
@@ -126,10 +217,9 @@ def markdown_report(report):
         f"- {syntax_status(report)}",
         f"- {review_status(report)}",
         f"- **Индекс поддерживаемости:** {maintainability_text(report)}",
-        "",
-        "## Замечания",
-        "",
     ]
+    lines.extend(ai_markdown_lines(report))
+    lines.extend(("", "## Замечания", ""))
     findings = sorted_findings(report)
     if not findings:
         lines.append("Замечаний нет.")
@@ -171,5 +261,8 @@ def prepare_reply(report):
     if len(visible_text.encode("utf-16-le")) // 2 <= TELEGRAM_TEXT_LIMIT:
         return text, None
     summary = html_overview(report, compact=True)
+    ai_lines = ai_html_lines(report)
+    if ai_lines:
+        summary.extend(("", *ai_lines))
     summary.extend(("", "Полный отчёт — в файле <code>report.md</code>."))
     return "\n".join(summary), markdown_report(report)
