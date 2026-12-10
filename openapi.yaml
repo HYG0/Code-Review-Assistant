@@ -174,8 +174,7 @@ components:
           maximum: 1
           description: >
             Ожидаемая доля AI-кода при условии, что AI-код есть
-            (E[ai_ratio | has_ai=1]). Диагностическое значение для API; в
-            отчёте Telegram не показывается. null, если status != available.
+            (E[ai_ratio | has_ai=1]). null, если status != available.
         estimated_ai_ratio:
           type: [number, 'null']
           minimum: 0

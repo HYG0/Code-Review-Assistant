@@ -1,4 +1,4 @@
-"""Integration tests for the ML layer: worker -> service -> API -> Telegram.
+"""Integration tests for the ML layer: worker -> service -> API.
 
 Covers the production integration:
 
@@ -10,8 +10,6 @@ Covers the production integration:
 * API ``ai_analysis``: ``available`` / ``syntax_error`` / ``insufficient_code``
   / ``model_unavailable``; numbers are null (never 0) outside ``available``;
   existing response fields/error codes are unchanged;
-* Telegram HTML/Markdown ML section, including old reports without
-  ``ai_analysis``;
 * OpenAPI documents the new block.
 
 Run: ``python -m unittest discover -s tests -v`` from the project root.
@@ -23,14 +21,12 @@ import io
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from html import unescape
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,11 +47,6 @@ from code_review_assistant.ml import schema
 from code_review_assistant.ml.features import count_significant_lines
 from code_review_assistant.ml.schema import MIN_SIGNIFICANT_LINES
 from code_review_assistant.service import InputError, analyze_submission
-from code_review_assistant.telegram_report import (
-    AI_DISCLAIMER,
-    TELEGRAM_TEXT_LIMIT,
-    prepare_reply,
-)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPORTS = "/api/v1/reports"
@@ -679,158 +670,6 @@ class RealArtifactsApiTests(unittest.TestCase):
         self.assertLessEqual(
             report["metrics"]["maintainability_index"], 100.0
         )
-
-
-def telegram_report_fixture(*, ai_analysis: dict | None = None) -> dict:
-    """Minimal API-shaped report for telegram report tests (no ML by default)."""
-    report = {
-        "filename": "lab.py",
-        "syntax": {"valid": True},
-        "metrics": {
-            "functions": [
-                {
-                    "name": "compute",
-                    "line": 1,
-                    "complexity": 2,
-                    "length": 6,
-                    "nesting": 1,
-                }
-            ],
-            "maintainability_index": 78.9,
-        },
-        "findings": [],
-        "manual_review": {"required": False, "reasons": []},
-    }
-    if ai_analysis is not None:
-        report["ai_analysis"] = ai_analysis
-    return report
-
-
-def available_ai_block() -> dict:
-    return {
-        "status": STATUS_AVAILABLE,
-        "ai_probability": 0.94,
-        "conditional_ai_ratio": 0.34,
-        "estimated_ai_ratio": 0.3196,
-        "model_version": "1.0.0",
-    }
-
-
-HTML_TAGS = re.compile(r"</?(?:b|code|i)>")
-
-
-def visible_length(text: str) -> int:
-    return len(unescape(HTML_TAGS.sub("", text)).encode("utf-16-le")) // 2
-
-
-class TelegramAiSectionTests(unittest.TestCase):
-    def test_html_section_for_available_analysis(self):
-        text, attachment = prepare_reply(
-            telegram_report_fixture(ai_analysis=available_ai_block())
-        )
-        self.assertIsNone(attachment)
-        self.assertIn("ML-анализ авторства", text)
-        self.assertIn("Вероятность присутствия AI-кода: 94%", text)
-        self.assertIn("Предполагаемая доля AI-кода: 32%", text)
-        self.assertIn("Версия модели: 1.0.0", text)
-        self.assertIn("не доказывают использование ИИ", text)
-        self.assertNotIn("conditional", text)
-        self.assertNotIn("0.94", text)
-        self.assertLessEqual(visible_length(text), TELEGRAM_TEXT_LIMIT)
-
-    def test_html_section_after_overview(self):
-        text, _ = prepare_reply(
-            telegram_report_fixture(ai_analysis=available_ai_block())
-        )
-        self.assertLess(
-            text.index("Индекс поддерживаемости"), text.index("ML-анализ авторства")
-        )
-        self.assertLess(
-            text.index("ML-анализ авторства"), text.index("<b>Замечания</b>")
-        )
-
-    def test_html_section_for_unavailable_model(self):
-        text, _ = prepare_reply(
-            telegram_report_fixture(
-                ai_analysis={
-                    "status": STATUS_MODEL_UNAVAILABLE,
-                    "ai_probability": None,
-                    "conditional_ai_ratio": None,
-                    "estimated_ai_ratio": None,
-                    "model_version": None,
-                }
-            )
-        )
-        self.assertIn("ML-анализ авторства", text)
-        self.assertIn("ML-оценка недоступна (модель недоступна)", text)
-        self.assertNotIn("%", text)
-        self.assertIn("Синтаксис корректен", text)
-
-    def test_html_section_for_insufficient_code(self):
-        text, _ = prepare_reply(
-            telegram_report_fixture(
-                ai_analysis={
-                    "status": STATUS_INSUFFICIENT_CODE,
-                    "ai_probability": None,
-                    "conditional_ai_ratio": None,
-                    "estimated_ai_ratio": None,
-                    "model_version": None,
-                }
-            )
-        )
-        self.assertIn("ML-оценка недоступна (слишком мало кода)", text)
-
-    def test_old_reports_without_ai_analysis_keep_previous_output(self):
-        with_ai, _ = prepare_reply(
-            telegram_report_fixture(ai_analysis=available_ai_block())
-        )
-        without_ai, attachment = prepare_reply(telegram_report_fixture())
-        self.assertIsNone(attachment)
-        self.assertNotIn("ML-анализ авторства", without_ai)
-        self.assertNotIn("ML-оценка", without_ai)
-        self.assertIn("<b>Замечания</b>", without_ai)
-        self.assertLess(len(without_ai), len(with_ai))
-
-    def test_markdown_section_for_long_report(self):
-        report = telegram_report_fixture(ai_analysis=available_ai_block())
-        finding = {
-            "code": "N802",
-            "description": "Имя функции содержит прописные буквы",
-            "line": 2,
-            "column": 1,
-            "detail": None,
-            "recommendation": "Используйте строчные буквы.",
-        }
-        report["findings"] = [{**finding, "line": index + 2} for index in range(70)]
-        report["manual_review"] = {"required": True, "reasons": ["style_violations"]}
-        summary, attachment = prepare_reply(report)
-        self.assertIsNotNone(attachment)
-        self.assertIn("ML-анализ авторства", summary)
-        self.assertIn("Вероятность присутствия AI-кода: 94%", summary)
-        self.assertIn("## ML-анализ авторства", attachment)
-        self.assertIn("**Вероятность присутствия AI-кода:** 94%", attachment)
-        self.assertIn("**Предполагаемая доля AI-кода:** 32%", attachment)
-        self.assertIn("**Версия модели:** 1.0.0", attachment)
-        self.assertIn(AI_DISCLAIMER, attachment)
-        self.assertLessEqual(visible_length(summary), TELEGRAM_TEXT_LIMIT)
-        self.assertIn("## Замечания", attachment)
-        self.assertIn("| compute | 1 | 2 | 6 | 1 |", attachment)
-
-    def test_short_report_with_ai_stays_in_message(self):
-        report = telegram_report_fixture(ai_analysis=available_ai_block())
-        text, attachment = prepare_reply(report)
-        self.assertIsNone(attachment)
-        self.assertLessEqual(visible_length(text), TELEGRAM_TEXT_LIMIT)
-        self.assertIn("<b>Отчёт по</b>", text)
-
-    def test_ai_section_escapes_model_version(self):
-        block = available_ai_block()
-        block["model_version"] = "<1.0&x>"
-        report = telegram_report_fixture(ai_analysis=block)
-        html, attachment = prepare_reply(report)
-        self.assertIsNone(attachment)
-        self.assertIn("&lt;1.0&amp;x&gt;", html)
-        self.assertNotIn("<1.0&x>", html)
 
 
 class OpenApiContractTests(unittest.TestCase):
