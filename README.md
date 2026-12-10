@@ -64,3 +64,83 @@ export TELEGRAM_BOT_TOKEN
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## ML-модуль: оценка AI-авторства (Hurdle Model)
+
+HTTP API дополнительно возвращает в успешном ответе (200) объект `ai_analysis`:
+
+```json
+"ai_analysis": {
+  "status": "available",
+  "ai_probability": 0.94,
+  "conditional_ai_ratio": 0.34,
+  "estimated_ai_ratio": 0.3196,
+  "model_version": "1.0.0"
+}
+```
+
+- `ai_probability` — вероятность присутствия AI-строк (`p`, основной показатель отчёта);
+- `conditional_ai_ratio` — ожидаемая доля AI-кода при условии присутствия (`r`, только API);
+- `estimated_ai_ratio` — безусловная ожидаемая доля `q = p·r` (вторичный показатель отчёта);
+- `status` — `available | model_unavailable | insufficient_code | syntax_error | unsupported_language`;
+  при недоступности анализа числовые поля `null` (не 0). ML-часть fail-open: статический отчёт
+  возвращается всегда.
+
+Обучение и артефакты: `models/classifier.joblib`, `models/regressor.joblib`, `models/metadata.json`
+(версии, схема признаков, гиперпараметры, метрики, ограничения). Воспроизведение:
+
+```bash
+python -m training.download_dataset
+python -m training.prepare_dataset
+python -m training.prepare_features
+python -m training.train_classifier
+python -m training.train_regressor
+python -m training.evaluate --split val
+```
+
+Это зафиксированный baseline V1 (тег `v1.0.0`); доработка ведётся в ветке `feature/ai-slop-ml-v2`.
+Обучение использует только HybridCodeAuthorship (V1/V2_no_dup); внешние датасеты (SemEval-A Python,
+DroidCollection, HumanVsAICode, CodeMirage) в обучении не использовались. Документация модели:
+`docs/model_card.md`; результаты финальной оценки: `docs/validation/`.
+
+### Экспорт модели в ONNX
+
+Из корня репозитория установите зависимости экспортера и выполните:
+
+```bash
+python -m pip install -r requirements-onnx.txt
+python -m training.export_onnx
+```
+
+Команда читает обученные `classifier.joblib` и `regressor.joblib` из `models/` и создаёт
+`models/hurdle.onnx`. При обновлении обученных артефактов повторите экспорт. Для другого
+каталога с обученными артефактами используйте `--models-dir`, для другого пути
+результата - `--output`. Экспортер поддерживает конфигурацию текущей модели
+с `calibration="none"` и сверяет результаты ONNX с исходными пайплайнами перед записью.
+
+Граф принимает `features` — тензор `float64[N, 43]` с одной строкой на файл.
+Порядок столбцов задан в `code_review_assistant/ml/schema.py` и продублирован
+в метаданных ONNX в поле `feature_names`. Пропущенные значения передаются как `NaN`.
+Граф применяет медианную импутацию и стандартизацию отдельно для каждого компонента,
+затем возвращает три тензора `float64[N, 1]`:
+
+| Выход | Значение |
+| --- | --- |
+| `ai_probability` | Вероятность наличия AI-строк |
+| `conditional_ai_ratio` | Ожидаемая доля AI-строк при условии их наличия |
+| `estimated_ai_ratio` | Произведение двух предыдущих значений |
+
+Извлечение признаков из исходного кода и обработка статусов `ai_analysis` выполняются
+в вызывающем приложении.
+
+### Ограничения модели (важно)
+
+- Вероятности зависят от приора HybridCodeAuthorship; абсолютная калибровка на другой популяции
+  не гарантируется. На полностью человеческих файлах (HumanCode) средняя `p ≈ 0.60`.
+- **Малое содержание AI-кода не детектируется надёжно**: ROC-AUC для positives с `ai_ratio<5 %`
+  ≈ 0.53, `<10 %` ≈ 0.57 (критерий 0.60 не выполнен).
+- Полностью AI-сгенерированных файлов в обучающих данных практически нет; на таких файлах
+  `estimated_ai_ratio` сильно занижен.
+- Перенос на невидимую LLM ограничен (LOMM: gpt-oss ROC-AUC ≈ 0.555, CI включает 0.5).
+- Длина файла остаётся частичным прокси; результат — статистическая оценка, **не доказательство**
+  использования ИИ и не основание для автоматических обвинений/штрафов.

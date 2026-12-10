@@ -16,6 +16,12 @@ class FileTooLarge(InputError):
     """The submitted file exceeds the maximum size."""
 
 
+def _optional_int(value) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 def analyze_submission(filename: str, content: bytes) -> dict:
     if not filename or not filename.lower().endswith(".py"):
         raise InputError("Выберите исходный файл с расширением .py.")
@@ -48,4 +54,20 @@ def analyze_submission(filename: str, content: bytes) -> dict:
     result = json.loads(stdout)
     if "input_error" in result:
         raise InputError(result["input_error"])
-    return result["report"]
+    report = result.get("report")
+    if not isinstance(report, dict):
+        raise RuntimeError("Analysis worker returned an invalid report payload")
+    features = result.get("features")
+    if not isinstance(features, dict):
+        features = None
+    analysis = {
+        "report": report,
+        "features": features,
+        "significant_lines": _optional_int(result.get("significant_lines")),
+    }
+    # Optional ML metadata: absent in payloads from a previous worker version.
+    for key in ("feature_schema_version", "feature_schema_hash"):
+        value = result.get(key)
+        if isinstance(value, str) and value:
+            analysis[key] = value
+    return analysis

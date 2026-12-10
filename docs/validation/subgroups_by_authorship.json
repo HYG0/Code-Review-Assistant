@@ -1,0 +1,29 @@
+{
+  "human_original": {
+    "n": 583,
+    "mean_true_ratio": 0.0,
+    "mean_p": 0.5991,
+    "mean_r": 0.2598,
+    "mean_q": 0.163,
+    "share_p_ge_threshold": 0.8268,
+    "mae_q": 0.163
+  },
+  "mixed_positives": {
+    "n": 1692,
+    "mean_true_ratio": 0.3018,
+    "mean_p": 0.709,
+    "mean_r": 0.3036,
+    "mean_q": 0.2246,
+    "share_p_ge_threshold": 0.9539,
+    "mae_q": 0.1506
+  },
+  "near_fully_generated_ge_0_9": {
+    "n": 8,
+    "mean_true_ratio": 0.9236,
+    "mean_p": 0.7339,
+    "mean_r": 0.3974,
+    "mean_q": 0.2979,
+    "share_p_ge_threshold": 1.0,
+    "mae_q": 0.6256
+  }
+}

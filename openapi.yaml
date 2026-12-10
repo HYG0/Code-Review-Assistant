@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Code Review Assistant
-  version: 0.1.0
-  description: Статический анализ одного исходного файла Python 3.12.
+  version: 0.2.0
+  description: Статический анализ одного исходного файла Python 3.12 со статистической ML-оценкой авторства.
 servers:
   - url: http://127.0.0.1:8000
 paths:
@@ -63,7 +63,7 @@ components:
   schemas:
     Report:
       type: object
-      required: [filename, syntax, metrics, findings, manual_review]
+      required: [filename, syntax, metrics, findings, manual_review, ai_analysis]
       properties:
         filename:
           type: string
@@ -98,9 +98,11 @@ components:
               type: boolean
             reasons:
               type: array
-              description: Подробности каждого основания находятся в findings.
+              description: Подробности каждого основания находятся в findings. ML-причины сюда не добавляются.
               items:
                 enum: [syntax_error, style_violations]
+        ai_analysis:
+          $ref: '#/components/schemas/AiAnalysis'
     FunctionMetrics:
       type: object
       required: [name, line, complexity, length, nesting]
@@ -139,6 +141,52 @@ components:
         detail:
           type: [string, 'null']
           description: Сообщение парсера при синтаксической ошибке.
+    AiAnalysis:
+      type: object
+      description: >
+        Статистическая ML-оценка авторства кода, построенная по статическим
+        признакам файла (Hurdle-модель: p = P(есть AI-строки), r = E[доля AI |
+        есть AI], q = p * r). Все числа — оценки в диапазоне [0, 1]; при
+        недоступности расчёта числовые поля равны null, а не 0. Блок всегда
+        присутствует в успешном ответе (HTTP 200) и не влияет на статический
+        отчёт. Значения не являются доказательством использования ИИ.
+      required: [status, ai_probability, conditional_ai_ratio, estimated_ai_ratio, model_version]
+      properties:
+        status:
+          type: string
+          description: >
+            available — оценка рассчитана; model_unavailable — ML-модуль,
+            артефакты модели или инференс недоступны; insufficient_code —
+            слишком мало значимых строк кода (менее 10); syntax_error — файл не
+            разобран анализатором, ML не выполняется; unsupported_language —
+            язык файла не поддерживается моделью.
+          enum: [available, model_unavailable, insufficient_code, syntax_error, unsupported_language]
+        ai_probability:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: >
+            Вероятность присутствия AI-кода в файле (P(has_ai=1)). null, если
+            status != available.
+        conditional_ai_ratio:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: >
+            Ожидаемая доля AI-кода при условии, что AI-код есть
+            (E[ai_ratio | has_ai=1]). Диагностическое значение для API; в
+            отчёте Telegram не показывается. null, если status != available.
+        estimated_ai_ratio:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: >
+            Безусловная оценка доли AI-кода в файле: ai_probability *
+            conditional_ai_ratio. Показывается пользователю как «предполагаемая
+            доля AI-кода». null, если status != available.
+        model_version:
+          type: [string, 'null']
+          description: Версия ML-модели, рассчитавшей оценку; null при недоступности.
     Error:
       type: object
       required: [error]

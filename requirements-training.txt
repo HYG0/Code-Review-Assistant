@@ -1,0 +1,15 @@
+# Training / research dependencies. The production service only needs requirements.txt.
+-r requirements.txt
+
+pandas==3.1.2
+pyarrow==26.0.1
+matplotlib==3.11.2
+
+# Notebooks (EDA and experiment reports)
+jupyterlab==4.6.7
+nbconvert==7.17.2
+ipykernel==7.4.0
+
+# Research-only cross-check of the fractional logistic regression (not needed to
+# train or serve the model; used by training/verify_fractional_vs_statsmodels.py).
+statsmodels==0.15.0

@@ -1,3 +1,15 @@
 .venv/
 __pycache__/
 *.py[cod]
+.uvcache/
+.research/
+data/raw/
+
+# build/training caches
+data/processed/.features_cache/
+
+# experiment locks
+experiments/*.lock
+
+# training artefacts are reproducible from raw data
+data/processed/
